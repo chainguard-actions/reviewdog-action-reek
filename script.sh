@@ -1,10 +1,4 @@
-#!/bin/sh
-
-version() {
-  if [ -n "$1" ]; then
-    echo "-v $1"
-  fi
-}
+#!/usr/bin/env bash
 
 cd "${GITHUB_WORKSPACE}/${INPUT_WORKDIR}" || exit
 
@@ -41,14 +35,26 @@ if [ "$INPUT_REEK_VERSION" = "gemfile" ]; then
     REEK_VERSION=$INPUT_REEK_VERSION
 fi
 
-# shellcheck disable=SC2046
-gem install -N reek $(version "$REEK_VERSION")
+set --
+if [ -n "$REEK_VERSION" ]; then
+  set -- -v "$REEK_VERSION"
+fi
+gem install -N reek "$@"
 echo '::endgroup::'
 
 export REVIEWDOG_GITHUB_API_TOKEN="${INPUT_GITHUB_TOKEN}"
 
 echo '::group:: Running reek with reviewdog 🐶 ...'
-reek --single-line . ${INPUT_REEK_FLAGS:+"${INPUT_REEK_FLAGS}"} \
+# reek_flags / reviewdog_flags are whitespace-separated flag lists. Split them
+# into arrays with an unquoted array assignment: same word splitting and
+# globbing as upstream's unquoted expansion, nothing evaluated. reviewdog reads
+# the report on stdin, so the flags must not be routed through xargs.
+# shellcheck disable=SC2206
+reek_args=(${INPUT_REEK_FLAGS})
+# shellcheck disable=SC2206
+reviewdog_args=(${INPUT_REVIEWDOG_FLAGS})
+
+reek --single-line . "${reek_args[@]}" \
   | reviewdog -f=reek \
     -name="${INPUT_TOOL_NAME}" \
     -reporter="${INPUT_REPORTER}" \
@@ -56,7 +62,7 @@ reek --single-line . ${INPUT_REEK_FLAGS:+"${INPUT_REEK_FLAGS}"} \
     -fail-level="${INPUT_FAIL_LEVEL}" \
     -fail-on-error="${INPUT_FAIL_ON_ERROR}" \
     -level="${INPUT_LEVEL}" \
-    ${INPUT_REVIEWDOG_FLAGS:+"${INPUT_REVIEWDOG_FLAGS}"}
+    "${reviewdog_args[@]}"
 
 reviewdog_rc=$?
 
